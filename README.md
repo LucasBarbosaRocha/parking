@@ -1,97 +1,100 @@
-# Parking-api
+# Parking API
 
-Essa API é um CRUD para um sistema de estacionamentos: permite realizar crud de usuários, clientes, e carros em vagas.
+API REST de estacionamento em Java 17 e Spring Boot 3: cadastra usuários, clientes e vagas, registra entrada e saída de veículos e calcula o valor a pagar.
 
-# Fonte de estudo
-Esse projeto é resultado do curso https://www.udemy.com/course/api-rest-e-spring-boot-aprenda-do-zero-e-na-pratica
+Projeto de estudo, feito com o curso [API REST e Spring Boot: aprenda do zero e na prática](https://www.udemy.com/course/api-rest-e-spring-boot-aprenda-do-zero-e-na-pratica). Demonstração em vídeo: https://youtu.be/nNUduY_wVbM
 
-# Pré-requisistos
-- Java 17
-- Mysql
+## O que o projeto mostra
 
-# Criando a estrutura do banco
+- Autenticação com JWT e senhas com BCrypt.
+- Permissões por perfil (`ADMIN` e `CLIENTE`) com Spring Security.
+- Validação de entrada e tratamento de erros centralizado, com mensagens externalizadas.
+- Auditoria de criação e alteração com Spring Data JPA.
+- Documentação OpenAPI (Swagger).
 
-no terminal para acessar o mysql
+## Estrutura
+
+| Pacote | Conteúdo |
+|---|---|
+| `application` | Controllers e tratamento de exceções |
+| `core` | Serviços com as regras de negócio e exceções |
+| `dataprovider` | Repositórios JPA e projeções |
+| `domain` | Entidades, DTOs e mapeadores |
+| `infrastructure` | Configurações do Spring, JWT e cálculo de valores |
+
+## Como rodar
+
+Requisitos: JDK 17 ou superior e Docker.
+
 ```bash
-mysql -u root -p
+docker compose up -d
+./mvnw spring-boot:run
 ```
 
-Ao entrar, crie o banco:
-```sql
-create database park;
-use park;
+O `docker-compose.yml` sobe o MySQL na porta 3306, cria as tabelas (`sql/schema.sql`) e insere dados de exemplo. Para usar outro banco, defina `DB_URL`, `DB_USERNAME` e `DB_PASSWORD`.
+
+A API fica em `http://localhost:8080/park`, e o Swagger em http://localhost:8080/park/docs-park.html.
+
+Usuários de exemplo, todos com a senha `123456`:
+
+| Usuário | Perfil |
+|---|---|
+| `ana@email.com.br` | ADMIN |
+| `bia@email.com.br` | CLIENTE |
+| `bob@email.com.br` | CLIENTE |
+
+```bash
+curl -X POST http://localhost:8080/park/api/v1/auth \
+  -H 'Content-Type: application/json' \
+  -d '{"username":"ana@email.com.br","password":"123456"}'
 ```
 
-Crie as tabelas
-Tabela Usuarios
-```sql
-CREATE TABLE usuarios (
-id BIGINT AUTO_INCREMENT PRIMARY KEY,
-username VARCHAR(100) NOT NULL UNIQUE,
-password VARCHAR(200) NOT NULL,
-role ENUM('ROLE_ADMIN', 'ROLE_CLIENTE') NOT NULL,
-data_criacao DATETIME,
-data_modificacao DATETIME,
-criado_por VARCHAR(255),
-modificado_por VARCHAR(255)
-);
+Use o token recebido no cabeçalho `Authorization: Bearer <token>` e envie também `Accept: application/json`; sem ele, algumas respostas saem em XML.
 
+## Rotas
+
+Todas começam com `/park/api/v1`.
+
+| Método | Rota | Acesso | Função |
+|---|---|---|---|
+| POST | `/auth` | Livre | Autentica e devolve o token |
+| POST | `/usuarios` | Livre | Cadastra um usuário `CLIENTE` |
+| GET | `/usuarios` | ADMIN | Lista os usuários |
+| GET | `/usuarios/{id}` | ADMIN ou o próprio | Busca um usuário |
+| PATCH | `/usuarios/{id}` | O próprio | Altera a senha |
+| POST | `/clientes` | CLIENTE | Cadastra os dados do cliente logado |
+| GET | `/clientes` | ADMIN | Lista os clientes, com paginação |
+| GET | `/clientes/{id}` | ADMIN | Busca um cliente |
+| GET | `/clientes/detalhes` | CLIENTE | Dados do cliente logado |
+| POST | `/vagas` | ADMIN | Cadastra uma vaga |
+| GET | `/vagas/{codigo}` | ADMIN | Busca uma vaga |
+| POST | `/estacionamentos/check-in` | ADMIN | Registra a entrada e ocupa uma vaga livre |
+| GET | `/estacionamentos/check-in/{recibo}` | ADMIN ou CLIENTE | Busca um veículo estacionado |
+| PUT | `/estacionamentos/check-out/{recibo}` | ADMIN | Registra a saída e calcula o valor |
+| GET | `/estacionamentos/cpf/{cpf}` | ADMIN | Histórico de um cliente |
+| GET | `/estacionamentos` | ADMIN ou CLIENTE | Histórico do cliente logado |
+
+## Cálculo do valor
+
+| Tempo | Valor |
+|---|---|
+| Até 15 minutos | R$ 5,00 |
+| Até 60 minutos | R$ 9,25 |
+| Cada 15 minutos a mais, ou fração | R$ 1,75 |
+
+Se o cliente já tem 10, 20, 30... estacionamentos concluídos, o seguinte tem 30% de desconto.
+
+## Testes
+
+```bash
+./mvnw test
 ```
 
-Tabela Clientes
-```sql
-CREATE TABLE clientes (
-id BIGINT AUTO_INCREMENT PRIMARY KEY,
-nome VARCHAR(100) NOT NULL,
-cpf VARCHAR(11) NOT NULL UNIQUE,
-id_usuario BIGINT NOT NULL,
-data_criacao DATETIME,
-data_modificacao DATETIME,
-criado_por VARCHAR(255),
-modificado_por VARCHAR(255),
-FOREIGN KEY (id_usuario) REFERENCES usuarios(id)
-);
-```
+Os testes usam H2 em memória e não precisam do MySQL.
 
-Tabela Vagas
-```sql
-CREATE TABLE vagas (
-id BIGINT AUTO_INCREMENT PRIMARY KEY,
-codigo VARCHAR(4) NOT NULL UNIQUE,
-status ENUM('LIVRE', 'OCUPADA') NOT NULL,
-data_criacao DATETIME,
-data_modificacao DATETIME,
-criado_por VARCHAR(255),
-modificado_por VARCHAR(255)
-);
-```
+## Limitações conhecidas
 
-Tabela clientes_tem_vagas
-```sql
-CREATE TABLE clientes_tem_vagas (
-id BIGINT AUTO_INCREMENT PRIMARY KEY,
-numero_recibo VARCHAR(15) NOT NULL UNIQUE,
-placa VARCHAR(8) NOT NULL,
-marca VARCHAR(45) NOT NULL,
-modelo VARCHAR(45) NOT NULL,
-cor VARCHAR(45) NOT NULL,
-data_entrada DATETIME NOT NULL,
-data_saida DATETIME,
-valor DECIMAL(7, 2),
-desconto DECIMAL(7, 2),
-id_cliente BIGINT NOT NULL,
-id_vaga BIGINT NOT NULL,
-data_criacao DATETIME,
-data_modificacao DATETIME,
-criado_por VARCHAR(255),
-modificado_por VARCHAR(255),
-FOREIGN KEY (id_cliente) REFERENCES clientes(id),
-FOREIGN KEY (id_vaga) REFERENCES vagas(id)
-);
-```
-
-# Swagger
-http://localhost:8080/park/swagger-ui/index.html
-
-
-Link para o vídeo com a demonstração da aplicação: https://youtu.be/nNUduY_wVbM
+- A chave que assina os tokens JWT está fixa no código (`JwtUtils`). Serve para estudo; não use assim em produção.
+- A geração de relatório em PDF (`JasperService`) não tem rota nem o modelo `estacionamentos.jasper`.
+- O recibo é a data e a hora com segundos, então duas entradas no mesmo segundo geram conflito.
+- Qualquer cliente autenticado consegue consultar um veículo estacionado se souber o recibo.
