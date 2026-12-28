@@ -1,0 +1,13 @@
+services:
+  mysql:
+    image: mysql:8.4
+    # Os scripts misturam USUARIOS e usuarios; no Linux o MySQL diferencia por padrão
+    command: --lower-case-table-names=1
+    environment:
+      MYSQL_ROOT_PASSWORD: ${DB_PASSWORD:-park}
+      MYSQL_DATABASE: park
+    ports:
+      - "127.0.0.1:3306:3306"
+    volumes:
+      - ./sql/schema.sql:/docker-entrypoint-initdb.d/1-schema.sql:ro
+      - ./sql/estacionamentos/estacionamentos-insert.sql:/docker-entrypoint-initdb.d/2-dados.sql:ro
